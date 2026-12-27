@@ -1,0 +1,78 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    @apply bg-[#FAF7F4] text-[#1C1512] dark:bg-obsidian-950 dark:text-zinc-100 antialiased;
+  }
+}
+
+/* Scrollbar discreta no tema preto + marrom */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #33333a transparent;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: #c9bfb5;
+  border-radius: 9999px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background-color: #2c2c33;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: #874d22;
+}
+
+/* Seleção de texto na paleta marrom/caramelo */
+::selection {
+  background-color: rgba(194, 133, 78, 0.35);
+  color: #fbf5ee;
+}
+
+/* Camada de texto selecionável do PDF.js */
+.bruxo-pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0.25;
+  line-height: 1;
+  user-select: text;
+  pointer-events: auto;
+}
+
+.bruxo-pdf-text-layer > span,
+.bruxo-pdf-text-layer > br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.bruxo-pdf-text-layer ::selection {
+  background: rgba(194, 133, 78, 0.45);
+}
+
+/* Alça de redimensionamento */
+[data-panel-resize-handle-id] {
+  transition: background-color 150ms ease;
+}
+[data-panel-resize-handle-id]:hover,
+[data-panel-resize-handle-id][data-resize-handle-active] {
+  background-color: rgba(194, 133, 78, 0.5);
+}

@@ -1,0 +1,444 @@
+'use client';
+
+import {
+  BookOpen,
+  Check,
+  Copy,
+  FileCheck2,
+  FileText,
+  NotebookPen,
+  Plus,
+  Star,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { useEffect, useRef, useState } from 'react';
+import { CriticalAnalysisPanel } from '@/components/analysis/CriticalAnalysisPanel';
+import { cn, evidenceLevelBadgeClass, formatAuthorsShort } from '@/lib/utils';
+import type { Article, Folder, Highlight } from '@/types';
+import { NotesPanel } from './NotesPanel';
+
+const PdfReader = dynamic(() => import('./PdfReader').then((m) => m.PdfReader), {
+  ssr: false,
+  loading: () => (
+    <div className="h-full flex items-center justify-center text-xs text-zinc-500">
+      Inicializando leitor de PDF local...
+    </div>
+  ),
+});
+
+interface ArticleWorkspaceProps {
+  article: Article | null;
+  folders: Folder[];
+  onArticleUpdated: (article: Article) => void;
+  onArticleDeleted: (articleId: string) => void;
+  onSendToChat: (quote: string, presetQuestion?: string) => void;
+  onOpenDiscover: () => void;
+  onOpenSettings: () => void;
+}
+
+export function ArticleWorkspace({
+  article,
+  folders,
+  onArticleUpdated,
+  onArticleDeleted,
+  onSendToChat,
+  onOpenDiscover,
+  onOpenSettings,
+}: ArticleWorkspaceProps) {
+  const [subTab, setSubTab] = useState<'pdf' | 'notes' | 'analysis'>('pdf');
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
+  const [copiedDoi, setCopiedDoi] = useState(false);
+  const [newTag, setNewTag] = useState('');
+  const [showTagInput, setShowTagInput] = useState(false);
+  const [attachingPdf, setAttachingPdf] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const attachInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!article) {
+      setHighlights([]);
+      return;
+    }
+    fetch(`/api/articles/${article.id}/highlights`)
+      .then((r) => r.json())
+      .then((d: { highlights?: Highlight[] }) => setHighlights(d.highlights || []))
+      .catch(() => setHighlights([]));
+  }, [article?.id]);
+
+  if (!article) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-zinc-50 dark:bg-obsidian-950">
+        <div className="max-w-md space-y-4">
+          <div className="text-4xl">🧙‍♂️🔬</div>
+          <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+            Bem-vindo ao Bruxo Cientista
+          </h2>
+          <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+            Selecione um artigo na biblioteca à esquerda, arraste um PDF diretamente para a barra lateral ou use o <strong>Buscador Científico</strong> para descobrir revisões sistemáticas, meta-análises e ECRs de alto impacto.
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onOpenDiscover}
+              className="px-3.5 py-2 rounded-lg text-xs font-medium bg-brown-600 hover:bg-brown-500 text-white"
+            >
+              Abrir Buscador Científico
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="px-3.5 py-2 rounded-lg text-xs font-medium border border-zinc-300 dark:border-obsidian-700 hover:bg-zinc-100 dark:hover:bg-obsidian-800"
+            >
+              Configurar Claude / IA
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const handleCopyDoi = () => {
+    if (!article.doi) return;
+    navigator.clipboard.writeText(article.doi);
+    setCopiedDoi(true);
+    setTimeout(() => setCopiedDoi(false), 1800);
+  };
+
+  const handleFolderChange = async (folderId: string) => {
+    const res = await fetch(`/api/articles/${article.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folderId: folderId || null }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { article: Article };
+      onArticleUpdated(data.article);
+    }
+  };
+
+  const handleAddTag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newTag.trim();
+    if (!cleaned) return;
+    const tagNames = Array.from(new Set([...article.tags.map((t) => t.name), cleaned]));
+    const res = await fetch(`/api/articles/${article.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tagNames }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { article: Article };
+      onArticleUpdated(data.article);
+      setNewTag('');
+      setShowTagInput(false);
+    }
+  };
+
+  const handleRemoveTag = async (tagName: string) => {
+    const tagNames = article.tags.map((t) => t.name).filter((n) => n !== tagName);
+    const res = await fetch(`/api/articles/${article.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tagNames }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { article: Article };
+      onArticleUpdated(data.article);
+    }
+  };
+
+  const handleAttachPdf = async (file: File) => {
+    setAttachingPdf(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch(`/api/articles/${article.id}/pdf`, {
+        method: 'POST',
+        body: fd,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { article: Article };
+        onArticleUpdated(data.article);
+      }
+    } finally {
+      setAttachingPdf(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!window.confirm(`Remover "${article.title}" da sua biblioteca local?`)) return;
+    const res = await fetch(`/api/articles/${article.id}`, { method: 'DELETE' });
+    if (res.ok) {
+      onArticleDeleted(article.id);
+    }
+  };
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden bg-white dark:bg-obsidian-900">
+      {/* Article Metadata Header */}
+      <div className="shrink-0 px-4 pt-3 pb-2 border-b border-zinc-200 dark:border-obsidian-700/80 space-y-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="text-sm font-semibold leading-snug text-zinc-900 dark:text-zinc-100 line-clamp-2">
+              {article.isHighImpact && (
+                <Star className="w-3.5 h-3.5 inline fill-alchemy-400 text-alchemy-400 mr-1 -mt-0.5" />
+              )}
+              {article.title}
+            </h1>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
+              {formatAuthorsShort(article.authors)}
+              {article.year ? ` · ${article.year}` : ''}
+              {article.journal ? ` · ${article.journal}` : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleDelete}
+            title="Remover artigo"
+            className="p-1.5 rounded text-zinc-400 hover:text-red-500 hover:bg-red-500/10 shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Metadata pills + folder + tags */}
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+          {article.studyType && (
+            <span
+              className={cn(
+                'px-2 py-0.5 rounded-full border font-medium',
+                evidenceLevelBadgeClass(article.evidenceLevel)
+              )}
+            >
+              {article.studyType}
+            </span>
+          )}
+
+          {article.doi && (
+            <button
+              type="button"
+              onClick={handleCopyDoi}
+              className="flex items-center gap-1 px-2 py-0.5 rounded-full border border-zinc-200 dark:border-obsidian-700 bg-zinc-50 dark:bg-obsidian-850 hover:border-brown-500/40 font-mono"
+            >
+              {copiedDoi ? (
+                <Check className="w-3 h-3 text-brown-500" />
+              ) : (
+                <Copy className="w-3 h-3 text-zinc-400" />
+              )}
+              <span>{article.doi}</span>
+            </button>
+          )}
+
+          <select
+            value={article.folderId || ''}
+            onChange={(e) => handleFolderChange(e.target.value)}
+            className="px-2 py-0.5 rounded-full border border-zinc-200 dark:border-obsidian-700 bg-zinc-50 dark:bg-obsidian-850 text-[10px]"
+          >
+            <option value="">Sem pasta temática</option>
+            {folders.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+
+          {article.tags.map((t) => (
+            <span
+              key={t.id}
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-brown-500/15 text-brown-700 dark:text-brown-300"
+            >
+              #{t.name}
+              <button type="button" onClick={() => handleRemoveTag(t.name)}>
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </span>
+          ))}
+
+          {showTagInput ? (
+            <form onSubmit={handleAddTag} className="inline-flex items-center gap-1">
+              <input
+                type="text"
+                value={newTag}
+                onChange={(e) => setNewTag(e.target.value)}
+                placeholder="tag..."
+                autoFocus
+                className="w-24 px-1.5 py-0.5 text-[10px] rounded border border-brown-500/40 bg-white dark:bg-obsidian-900"
+              />
+              <button type="submit" className="text-brown-500 text-[10px] font-semibold">
+                OK
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTagInput(false)}
+                className="text-zinc-400 text-[10px]"
+              >
+                ×
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowTagInput(true)}
+              className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full border border-dashed border-zinc-300 dark:border-obsidian-600 text-zinc-500 hover:text-brown-400"
+            >
+              <Plus className="w-2.5 h-2.5" />
+              Tag
+            </button>
+          )}
+        </div>
+
+        {/* Sub-tabs */}
+        <div className="flex items-center gap-1 pt-1">
+          <button
+            type="button"
+            onClick={() => setSubTab('pdf')}
+            className={cn(
+              'flex items-center gap-1.5 px-3 py-1.5 rounded-t-md text-xs font-medium border-b-2 transition-colors',
+              subTab === 'pdf'
+                ? 'border-brown-500 text-brown-700 dark:text-brown-300'
+                : 'border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+            )}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            PDF {article.hasPdf ? '' : '(anexar)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('notes')}
+            className={cn(
+              'flex items-center gap-1.5 px-3 py-1.5 rounded-t-md text-xs font-medium border-b-2 transition-colors',
+              subTab === 'notes'
+                ? 'border-brown-500 text-brown-700 dark:text-brown-300'
+                : 'border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+            )}
+          >
+            <NotebookPen className="w-3.5 h-3.5" />
+            Notas (Markdown)
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('analysis')}
+            className={cn(
+              'flex items-center gap-1.5 px-3 py-1.5 rounded-t-md text-xs font-medium border-b-2 transition-colors',
+              subTab === 'analysis'
+                ? 'border-brown-500 text-brown-700 dark:text-brown-300'
+                : 'border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+            )}
+          >
+            <FileCheck2 className="w-3.5 h-3.5" />
+            Ficha Crítica
+            {article.analysis && (
+              <span className="w-1.5 h-1.5 rounded-full bg-brown-500" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-tab body */}
+      <div className="flex-1 overflow-hidden">
+        {subTab === 'pdf' &&
+          (article.hasPdf ? (
+            <PdfReader
+              articleId={article.id}
+              highlights={highlights}
+              onHighlightsChange={setHighlights}
+              onSendToChat={onSendToChat}
+            />
+          ) : (
+            <div className="h-full overflow-y-auto p-6 bg-zinc-50 dark:bg-obsidian-950 flex flex-col items-center justify-center gap-5">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={async (e) => {
+                  e.preventDefault();
+                  setDragActive(false);
+                  const f = e.dataTransfer.files?.[0];
+                  if (f && f.type === 'application/pdf') await handleAttachPdf(f);
+                }}
+                className={cn(
+                  'w-full max-w-lg p-8 rounded-2xl border-2 border-dashed text-center space-y-3 transition-colors bg-white dark:bg-obsidian-900',
+                  dragActive
+                    ? 'border-brown-500 bg-brown-500/5'
+                    : 'border-zinc-300 dark:border-obsidian-700'
+                )}
+              >
+                <Upload className="w-8 h-8 mx-auto text-brown-500" />
+                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  PDF não está em Acesso Aberto
+                </h3>
+                <p className="text-xs text-zinc-500 leading-relaxed">
+                  Não encontramos um PDF aberto automaticamente via Unpaywall/PMC/OpenAlex. Copie o DOI abaixo para obter o artigo ou <strong>arraste o PDF</strong> do seu computador aqui para vinculá-lo imediatamente aos metadados.
+                </p>
+
+                {article.doi && (
+                  <button
+                    type="button"
+                    onClick={handleCopyDoi}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-100 dark:bg-obsidian-850 border border-zinc-200 dark:border-obsidian-700 font-mono text-xs hover:border-brown-500/50"
+                  >
+                    <span>DOI: {article.doi}</span>
+                    {copiedDoi ? (
+                      <Check className="w-3.5 h-3.5 text-brown-500" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
+
+                <div>
+                  <input
+                    ref={attachInputRef}
+                    type="file"
+                    accept="application/pdf"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (f) await handleAttachPdf(f);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={attachingPdf}
+                    onClick={() => attachInputRef.current?.click()}
+                    className="px-4 py-2 rounded-lg text-xs font-medium bg-brown-600 hover:bg-brown-500 text-white disabled:opacity-50"
+                  >
+                    {attachingPdf ? 'Anexando e extraindo texto...' : 'Selecionar PDF do computador'}
+                  </button>
+                </div>
+              </div>
+
+              {article.abstract && (
+                <div className="w-full max-w-2xl p-4 rounded-xl bg-white dark:bg-obsidian-900 border border-zinc-200 dark:border-obsidian-700/80 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+                    <BookOpen className="w-3.5 h-3.5 text-brown-500" />
+                    Resumo Disponível
+                  </div>
+                  <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300 font-serif">
+                    {article.abstract}
+                  </p>
+                </div>
+              )}
+            </div>
+          ))}
+
+        {subTab === 'notes' && (
+          <NotesPanel article={article} highlights={highlights} onSaved={onArticleUpdated} />
+        )}
+
+        {subTab === 'analysis' && (
+          <CriticalAnalysisPanel
+            article={article}
+            onUpdated={onArticleUpdated}
+            onOpenSettings={onOpenSettings}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

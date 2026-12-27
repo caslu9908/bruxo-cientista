@@ -72,7 +72,7 @@ export function ArticleWorkspace({
     return (
       <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-zinc-50 dark:bg-obsidian-950">
         <div className="max-w-md space-y-4">
-          <div className="text-4xl">🧙‍♂️🔬</div>
+          <div className="text-4xl">🧙🏿‍♂️🔬</div>
           <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
             Bem-vindo ao Bruxo Cientista
           </h2>

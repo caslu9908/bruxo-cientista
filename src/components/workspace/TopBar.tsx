@@ -84,7 +84,7 @@ export function TopBar({
       {/* Brand */}
       <div className="flex items-center gap-2 shrink-0">
         <span className="text-lg leading-none shrink-0" aria-hidden>
-          🧙‍♂️🔬
+          🧙🏿‍♂️🔬
         </span>
         <div className="flex flex-col leading-tight">
           <span className="font-semibold text-sm tracking-tight text-zinc-900 dark:text-zinc-100 whitespace-nowrap">

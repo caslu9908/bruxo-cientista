@@ -17,7 +17,7 @@ export default function LoginPage() {
       <div className="relative z-10 flex w-full max-w-md flex-col items-center gap-6">
         <div className="flex flex-col items-center text-center gap-2">
           <div className="flex h-14 px-4 flex-row items-center justify-center gap-1 rounded-2xl border border-brown-600/40 bg-obsidian-900 text-2xl whitespace-nowrap shadow-xl shadow-black/60">
-            <span>🧙‍♂️</span>
+            <span>🧙🏿‍♂️</span>
             <span>🔬</span>
           </div>
           <div>

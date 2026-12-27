@@ -13,7 +13,7 @@ interface SettingsModalProps {
 
 const DEFAULT_MODELS: Record<AiProvider, string> = {
   anthropic: 'claude-sonnet-4-20250514',
-  gemini: 'gemini-2.0-flash',
+  gemini: 'gemini-2.5-flash',
   openai: 'gpt-4o-mini',
   ollama: 'llama3.1:8b',
 };
@@ -176,7 +176,7 @@ export function SettingsModal({
               fromEnv={Boolean(settings?.envHasGeminiKey)}
               value={geminiApiKey}
               onChange={setGeminiApiKey}
-              placeholder="AIza..."
+              placeholder="AQ...."
             />
             {aiProvider === 'ollama' && (
               <div>

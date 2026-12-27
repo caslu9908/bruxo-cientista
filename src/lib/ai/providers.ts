@@ -44,7 +44,7 @@ export function getActiveProviderConfigFromRaw(raw: Record<string, string>): {
       : provider === 'openai'
         ? 'gpt-4o-mini'
         : provider === 'gemini'
-          ? 'gemini-2.0-flash'
+          ? 'gemini-2.5-flash'
           : 'llama3.1:8b';
   return {
     provider,
@@ -136,10 +136,13 @@ export async function generateCompletion(params: {
     }));
 
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: params.system }] },
           contents,

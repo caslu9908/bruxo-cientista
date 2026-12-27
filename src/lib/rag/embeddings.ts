@@ -85,10 +85,13 @@ async function embedViaApi(
   const key = rawSettings.gemini_api_key || process.env.GEMINI_API_KEY || '';
   if (!key) return null;
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=${encodeURIComponent(key)}`,
+    'https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent',
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': key,
+      },
       body: JSON.stringify({
         model: 'models/text-embedding-004',
         content: { parts: [{ text: input }] },

@@ -60,23 +60,42 @@ export async function POST(
       return NextResponse.json({ error: 'Artigo não encontrado.' }, { status: 404 });
     }
 
-    const form = await request.formData();
-    const file = form.get('file') as File | null;
-    if (!file) {
-      return NextResponse.json({ error: 'Arquivo PDF obrigatório.' }, { status: 400 });
-    }
+    const contentType = request.headers.get('content-type') || '';
+    let buffer: Buffer;
+    let pdfPath = `${user.id}/${id}.pdf`;
 
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const pdfPath = `${user.id}/${id}.pdf`;
+    if (contentType.includes('application/json')) {
+      const body = (await request.json()) as { storagePath?: string };
+      const storagePath = body.storagePath?.trim() || '';
+      if (!storagePath || !storagePath.startsWith(`${user.id}/`)) {
+        return NextResponse.json({ error: 'Caminho de PDF inválido.' }, { status: 400 });
+      }
+      const { data: blob, error: dlErr } = await supabase.storage
+        .from('article-pdfs')
+        .download(storagePath);
+      if (dlErr || !blob) {
+        throw new Error(`Erro ao baixar PDF do Storage: ${dlErr?.message || 'arquivo ausente'}`);
+      }
+      pdfPath = storagePath;
+      buffer = Buffer.from(await blob.arrayBuffer());
+    } else {
+      const form = await request.formData();
+      const file = form.get('file') as File | null;
+      if (!file) {
+        return NextResponse.json({ error: 'Arquivo PDF obrigatório.' }, { status: 400 });
+      }
 
-    const { error: uploadErr } = await supabase.storage
-      .from('article-pdfs')
-      .upload(pdfPath, buffer, {
-        contentType: 'application/pdf',
-        upsert: true,
-      });
-    if (uploadErr) {
-      throw new Error(`Erro no Storage: ${uploadErr.message}`);
+      buffer = Buffer.from(await file.arrayBuffer());
+
+      const { error: uploadErr } = await supabase.storage
+        .from('article-pdfs')
+        .upload(pdfPath, buffer, {
+          contentType: 'application/pdf',
+          upsert: true,
+        });
+      if (uploadErr) {
+        throw new Error(`Erro no Storage: ${uploadErr.message}`);
+      }
     }
 
     const extracted = await extractTextFromPdfBuffer(buffer);

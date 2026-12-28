@@ -16,6 +16,7 @@ import {
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import { CriticalAnalysisPanel } from '@/components/analysis/CriticalAnalysisPanel';
+import { createClient } from '@/lib/supabase/client';
 import { cn, evidenceLevelBadgeClass, formatAuthorsShort } from '@/lib/utils';
 import type { Article, Folder, Highlight } from '@/types';
 import { NotesPanel } from './NotesPanel';
@@ -153,15 +154,36 @@ export function ArticleWorkspace({
   const handleAttachPdf = async (file: File) => {
     setAttachingPdf(true);
     try {
-      const fd = new FormData();
-      fd.append('file', file);
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) {
+        window.alert('Sua sessão expirou. Faça login novamente.');
+        return;
+      }
+      const storagePath = `${user.id}/${article.id}.pdf`;
+      const { error: uploadErr } = await supabase.storage
+        .from('article-pdfs')
+        .upload(storagePath, file, {
+          contentType: 'application/pdf',
+          upsert: true,
+        });
+      if (uploadErr) {
+        window.alert(`Erro ao enviar PDF: ${uploadErr.message}`);
+        return;
+      }
       const res = await fetch(`/api/articles/${article.id}/pdf`, {
         method: 'POST',
-        body: fd,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storagePath }),
       });
       if (res.ok) {
         const data = (await res.json()) as { article: Article };
         onArticleUpdated(data.article);
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        window.alert(err.error || 'Erro ao vincular PDF.');
       }
     } finally {
       setAttachingPdf(false);

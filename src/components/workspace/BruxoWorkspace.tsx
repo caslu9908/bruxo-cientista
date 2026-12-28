@@ -9,6 +9,7 @@ import { MethodologyView } from '@/components/methodology/MethodologyView';
 import { ArticleWorkspace } from '@/components/reader/ArticleWorkspace';
 import { SettingsModal } from '@/components/settings/SettingsModal';
 import { LibrarySidebar } from '@/components/sidebar/LibrarySidebar';
+import { createClient } from '@/lib/supabase/client';
 import type {
   AppSettings,
   Article,
@@ -100,15 +101,47 @@ export function BruxoWorkspace() {
   const handleUploadPdf = async (file: File, folderId: string | null) => {
     setUploading(true);
     try {
-      const fd = new FormData();
-      fd.append('file', file);
-      if (folderId) fd.append('folderId', folderId);
-      const res = await fetch('/api/articles', { method: 'POST', body: fd });
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) {
+        window.alert('Sua sessão expirou. Faça login novamente.');
+        return;
+      }
+
+      const articleId = crypto.randomUUID();
+      const storagePath = `${user.id}/${articleId}.pdf`;
+      const { error: uploadErr } = await supabase.storage
+        .from('article-pdfs')
+        .upload(storagePath, file, {
+          contentType: 'application/pdf',
+          upsert: true,
+        });
+
+      if (uploadErr) {
+        window.alert(`Erro ao enviar PDF: ${uploadErr.message}`);
+        return;
+      }
+
+      const res = await fetch('/api/articles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          articleId,
+          storagePath,
+          filename: file.name,
+          folderId: folderId || null,
+        }),
+      });
       if (res.ok) {
         const data = (await res.json()) as { article: Article };
         await Promise.all([refreshArticles(), refreshFoldersAndTags()]);
         setSelectedArticle(data.article);
         setCenterView('reader');
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        window.alert(err.error || 'Erro ao indexar artigo.');
       }
     } finally {
       setUploading(false);

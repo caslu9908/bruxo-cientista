@@ -17,6 +17,23 @@ export function slugify(input: string, maxLen = 64): string {
   );
 }
 
+/**
+ * Generates a safe ASCII key for Supabase Storage preserving the file extension.
+ */
+export function sanitizeStorageKey(filename: string): string {
+  const normalized = filename.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const dotIdx = normalized.lastIndexOf('.');
+  const rawBase = dotIdx > 0 ? normalized.slice(0, dotIdx) : normalized;
+  const rawExt = dotIdx > 0 ? normalized.slice(dotIdx).toLowerCase() : '';
+  const safeBase =
+    rawBase
+      .replace(/[^a-zA-Z0-9._-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 96) || 'arquivo';
+  const safeExt = rawExt.replace(/[^a-z0-9.]/g, '');
+  return `${safeBase}${safeExt}`;
+}
+
 export function safeJsonParse<T>(raw: unknown, fallback: T): T {
   if (raw === null || raw === undefined) return fallback;
   if (typeof raw !== 'string') return raw as T;

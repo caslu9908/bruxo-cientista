@@ -135,8 +135,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ article }, { status: 201 });
     }
 
-    // JSON creation
+    // JSON creation (suporta upload direto prévio ao Supabase Storage OU metadados sem PDF)
     const body = (await request.json()) as {
+      articleId?: string;
+      storagePath?: string;
+      filename?: string;
       title?: string;
       folderId?: string | null;
       authors?: string[];
@@ -146,6 +149,84 @@ export async function POST(request: Request) {
       abstract?: string | null;
       tags?: string[];
     };
+
+    if (body.storagePath) {
+      const storagePath = body.storagePath.trim();
+      if (!storagePath.startsWith(`${user.id}/`)) {
+        return NextResponse.json({ error: 'Caminho de PDF inválido.' }, { status: 400 });
+      }
+      const { data: blob, error: dlErr } = await supabase.storage
+        .from('article-pdfs')
+        .download(storagePath);
+      if (dlErr || !blob) {
+        throw new Error(`Erro ao ler PDF no Storage: ${dlErr?.message || 'arquivo ausente'}`);
+      }
+      const buffer = Buffer.from(await blob.arrayBuffer());
+      const extracted = await extractTextFromPdfBuffer(buffer);
+      const fallbackTitle = (body.filename || 'artigo')
+        .replace(/\.pdf$/i, '')
+        .replace(/[_-]+/g, ' ')
+        .trim();
+      const title =
+        body.title?.trim() ||
+        extracted.inferredTitle ||
+        fallbackTitle ||
+        'Artigo sem título';
+      const folderId = body.folderId && body.folderId !== 'all' ? body.folderId : null;
+      const doi = normalizeDoi(body.doi) || extracted.inferredDoi;
+      const year = body.year ?? extracted.inferredYear;
+      const journal = body.journal?.trim() || null;
+      const abstract =
+        body.abstract?.trim() ||
+        (extracted.fullText ? extracted.fullText.slice(0, 1200) : null);
+      const authors = body.authors || [];
+      const articleId = body.articleId?.trim() || crypto.randomUUID();
+
+      const { studyType, evidenceLevel } = classifyStudyEvidence(
+        title,
+        extracted.fullText.slice(0, 2000) || abstract
+      );
+      const { vector } = await embedText(
+        `${title}\n${authors.join(' ')}\n${journal || ''}\n${(extracted.fullText || abstract || '').slice(0, 4000)}`,
+        { preferFastLocal: true, rawSettings }
+      );
+
+      const { error: insertErr } = await supabase.from('articles').insert({
+        id: articleId,
+        user_id: user.id,
+        folder_id: folderId,
+        title,
+        authors_json: authors,
+        year,
+        journal,
+        doi,
+        study_type: studyType,
+        evidence_level: evidenceLevel,
+        is_high_impact: matchesHighImpactJournal(journal, hiList),
+        abstract,
+        pdf_path: storagePath,
+        full_text: extracted.fullText || null,
+        concepts_json: [],
+        oa_status: 'uploaded',
+        notes_md: '',
+        embedding_json: vector,
+      });
+      if (insertErr) throw insertErr;
+
+      if (Array.isArray(body.tags)) {
+        for (const tn of body.tags) {
+          if (!tn.trim()) continue;
+          const t = await ensureTag(supabase, user.id, tn);
+          await supabase
+            .from('article_tags')
+            .upsert({ article_id: articleId, tag_id: t.id, user_id: user.id });
+        }
+      }
+
+      const article = await getArticleById(supabase, user.id, articleId);
+      return NextResponse.json({ article }, { status: 201 });
+    }
+
     const title = body.title?.trim();
     if (!title) {
       return NextResponse.json({ error: 'Título é obrigatório.' }, { status: 400 });

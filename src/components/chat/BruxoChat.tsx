@@ -73,11 +73,22 @@ export function BruxoChat({
           highlightQuote: quoteToSend,
         }),
       });
-      const data = (await res.json()) as {
-        messages?: ChatMessage[];
-        error?: string;
-        code?: string;
-      };
+      const raw = await res.text();
+      let data: { messages?: ChatMessage[]; error?: string; code?: string };
+      try {
+        data = JSON.parse(raw) as {
+          messages?: ChatMessage[];
+          error?: string;
+          code?: string;
+        };
+      } catch {
+        data = {
+          error:
+            res.status === 504 || /timeout|timed out/i.test(raw)
+              ? 'A resposta excedeu o tempo limite (timeout 504). Tente novamente ou selecione um modelo **`flash`** em **Configurações**.'
+              : `Erro inesperado do servidor (HTTP ${res.status}): ${raw.slice(0, 180)}`,
+        };
+      }
       if (!res.ok) {
         setError({
           text: data.error || 'Erro ao conversar com o Bruxo Cientista.',

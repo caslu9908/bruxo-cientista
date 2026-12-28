@@ -11,6 +11,7 @@ import { retrieveMethodologyContext } from '@/lib/rag/retriever';
 import { requireAuth } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 export async function GET(request: Request) {
   const auth = await requireAuth();

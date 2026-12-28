@@ -59,6 +59,7 @@ export async function generateCompletion(params: {
   messages: LlmMessage[];
   maxTokens?: number;
   temperature?: number;
+  jsonMode?: boolean;
 }): Promise<LlmResult> {
   const { provider, model, ollamaBaseUrl } = getActiveProviderConfigFromRaw(
     params.rawSettings
@@ -147,7 +148,11 @@ export async function generateCompletion(params: {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: params.system }] },
           contents,
-          generationConfig: { temperature, maxOutputTokens: maxTokens },
+          generationConfig: {
+            temperature,
+            maxOutputTokens: maxTokens,
+            ...(params.jsonMode ? { responseMimeType: 'application/json' } : {}),
+          },
         }),
       }
     );

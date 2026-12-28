@@ -14,6 +14,7 @@ import { retrieveMethodologyContext } from '@/lib/rag/retriever';
 import { requireAuth } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 export async function POST(
   request: Request,
@@ -41,7 +42,7 @@ export async function POST(
         supabase,
         user.id,
         `${article.title} ${article.studyType || ''} metodologia estatística viés PICO tamanho de efeito`,
-        6
+        4
       ),
     ]);
 

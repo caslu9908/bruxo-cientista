@@ -6,6 +6,7 @@ import { requireAuth } from '@/lib/supabase/server';
 import { safeJsonParse } from '@/lib/utils';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   const auth = await requireAuth();

@@ -40,6 +40,23 @@ export function CriticalAnalysisPanel({
   const [missingKey, setMissingKey] = useState(false);
   const [copiedDiv, setCopiedDiv] = useState(false);
 
+  const parseApiResponse = async (res: Response) => {
+    const raw = await res.text();
+    try {
+      return JSON.parse(raw) as { article?: Article; error?: string; code?: string };
+    } catch {
+      if (res.status === 504 || /timeout|timed out/i.test(raw)) {
+        return {
+          error:
+            'A geração excedeu o tempo limite do servidor (timeout 504). Se estiver usando um modelo **pro**, abra **Configurações** e selecione um modelo **`flash`** (mais rápido) e tente novamente.',
+        };
+      }
+      return {
+        error: `Erro inesperado do servidor (HTTP ${res.status}): ${raw.slice(0, 180)}`,
+      };
+    }
+  };
+
   const runAnalysis = async () => {
     setLoadingAnalysis(true);
     setError(null);
@@ -50,11 +67,7 @@ export function CriticalAnalysisPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: 'analysis' }),
       });
-      const data = (await res.json()) as {
-        article?: Article;
-        error?: string;
-        code?: string;
-      };
+      const data = await parseApiResponse(res);
       if (!res.ok) {
         setError(data.error || 'Erro ao gerar análise crítica.');
         setMissingKey(data.code === 'MISSING_API_KEY');
@@ -78,11 +91,7 @@ export function CriticalAnalysisPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: 'divulgacao' }),
       });
-      const data = (await res.json()) as {
-        article?: Article;
-        error?: string;
-        code?: string;
-      };
+      const data = await parseApiResponse(res);
       if (!res.ok) {
         setError(data.error || 'Erro ao gerar Modo Divulgação.');
         setMissingKey(data.code === 'MISSING_API_KEY');

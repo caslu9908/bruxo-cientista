@@ -4,6 +4,7 @@ import { reindexAllMethodologyFromStorage } from '@/lib/rag/indexer';
 import { requireAuth } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   const auth = await requireAuth();

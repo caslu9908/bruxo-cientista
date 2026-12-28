@@ -4,6 +4,7 @@ import { getRawSettings } from '@/lib/db/queries';
 import { requireAuth } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 interface TranslateItemInput {
   id: string;
@@ -72,6 +73,7 @@ Regras obrigatórias:
       messages: [{ role: 'user', content: userPrompt }],
       maxTokens: 4500,
       temperature: 0.15,
+      jsonMode: true,
     });
 
     const parsed = extractJsonArrayOrObject(result.text) as {

@@ -28,7 +28,7 @@ export async function generateCriticalAnalysis(params: {
   fullText: string | null;
   methodologyHits: MethodologyChunkHit[];
 }): Promise<CriticalAnalysis> {
-  const textSnippet = (params.fullText || params.article.abstract || '').slice(0, 18000);
+  const textSnippet = (params.fullText || params.article.abstract || '').slice(0, 12000);
   const hasOnlyAbstract = !params.fullText || params.fullText.length < 300;
 
   const system = buildBruxoSystemPrompt({
@@ -98,8 +98,9 @@ Retorne **EXCLUSIVAMENTE** um objeto JSON válido (sem texto antes ou depois) se
     rawSettings: params.rawSettings,
     system,
     messages: [{ role: 'user', content: userPrompt }],
-    maxTokens: 3200,
+    maxTokens: 4096,
     temperature: 0.2,
+    jsonMode: true,
   });
 
   const parsed = extractJsonObject(result.text);

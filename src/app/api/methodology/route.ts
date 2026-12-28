@@ -8,6 +8,7 @@ import { requireAuth } from '@/lib/supabase/server';
 import { sanitizeStorageKey } from '@/lib/utils';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 export async function GET() {
   const auth = await requireAuth();

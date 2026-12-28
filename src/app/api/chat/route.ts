@@ -20,6 +20,66 @@ export async function GET(request: Request) {
 
   try {
     const url = new URL(request.url);
+    const mode = url.searchParams.get('mode');
+
+    if (mode === 'sessions') {
+      const [{ data: msgRows, error: msgErr }, { data: artRows }] = await Promise.all([
+        auth.supabase
+          .from('chat_messages')
+          .select('article_id, role, content, created_at')
+          .eq('user_id', auth.user.id)
+          .order('created_at', { ascending: false })
+          .limit(500),
+        auth.supabase
+          .from('articles')
+          .select('id, title')
+          .eq('user_id', auth.user.id),
+      ]);
+
+      if (msgErr) throw msgErr;
+
+      const titleMap = new Map<string, string>();
+      for (const a of artRows || []) {
+        titleMap.set(String(a.id), String(a.title));
+      }
+
+      const grouped = new Map<
+        string,
+        {
+          articleId: string | null;
+          title: string;
+          messageCount: number;
+          lastMessagePreview: string;
+          lastActivityAt: string;
+        }
+      >();
+
+      for (const m of msgRows || []) {
+        const aid = m.article_id ? String(m.article_id) : null;
+        const key = aid ?? '__general__';
+        const existing = grouped.get(key);
+        if (!existing) {
+          const previewRaw = String(m.content || '').replace(/\s+/g, ' ').trim();
+          grouped.set(key, {
+            articleId: aid,
+            title: aid ? titleMap.get(aid) || 'Artigo removido' : 'Orientação Geral',
+            messageCount: 1,
+            lastMessagePreview:
+              previewRaw.length > 90 ? `${previewRaw.slice(0, 87)}…` : previewRaw,
+            lastActivityAt: String(m.created_at),
+          });
+        } else {
+          existing.messageCount += 1;
+        }
+      }
+
+      const sessions = Array.from(grouped.values()).sort(
+        (a, b) =>
+          new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime()
+      );
+      return NextResponse.json({ sessions });
+    }
+
     const articleId = url.searchParams.get('articleId') || null;
     const messages = await listChatMessages(auth.supabase, auth.user.id, articleId);
     return NextResponse.json({ messages });

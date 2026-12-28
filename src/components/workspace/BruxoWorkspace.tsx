@@ -350,6 +350,7 @@ export function BruxoWorkspace() {
               pendingQuote={pendingQuote}
               onClearPendingQuote={() => setPendingQuote(null)}
               onOpenSettings={() => setSettingsOpen(true)}
+              onSelectArticleId={handleSelectArticleById}
             />
           </Panel>
         </PanelGroup>

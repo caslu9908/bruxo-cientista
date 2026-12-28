@@ -3,24 +3,36 @@
 import {
   ChevronDown,
   ChevronRight,
+  History,
   Loader2,
+  MessageSquare,
   ScrollText,
   Send,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { BruxoIcon } from '@/components/ui/BruxoIcon';
+import { cn } from '@/lib/utils';
 import type { Article, ChatMessage } from '@/types';
+
+interface ChatSessionSummary {
+  articleId: string | null;
+  title: string;
+  messageCount: number;
+  lastMessagePreview: string;
+  lastActivityAt: string;
+}
 
 interface BruxoChatProps {
   article: Article | null;
   pendingQuote: { quote: string; question?: string } | null;
   onClearPendingQuote: () => void;
   onOpenSettings: () => void;
+  onSelectArticleId?: (articleId: string) => void;
 }
 
 export function BruxoChat({
@@ -28,32 +40,70 @@ export function BruxoChat({
   pendingQuote,
   onClearPendingQuote,
   onOpenSettings,
+  onSelectArticleId,
 }: BruxoChatProps) {
+  const [chatScope, setChatScope] = useState<'article' | 'general'>(
+    article ? 'article' : 'general'
+  );
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{ text: string; missingKey?: boolean } | null>(null);
   const [expandedCiteId, setExpandedCiteId] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
+  const [loadingSessions, setLoadingSessions] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
+  const effectiveArticleId = chatScope === 'article' ? article?.id ?? null : null;
+
   useEffect(() => {
-    const query = article ? `?articleId=${encodeURIComponent(article.id)}` : '';
+    setChatScope(article ? 'article' : 'general');
+  }, [article?.id]);
+
+  useEffect(() => {
+    const query = effectiveArticleId
+      ? `?articleId=${encodeURIComponent(effectiveArticleId)}`
+      : '';
     fetch(`/api/chat${query}`)
       .then((r) => r.json())
       .then((d: { messages?: ChatMessage[] }) => setMessages(d.messages || []))
       .catch(() => setMessages([]));
     setError(null);
-  }, [article?.id]);
+  }, [effectiveArticleId]);
+
+  const loadSessions = useCallback(async () => {
+    setLoadingSessions(true);
+    try {
+      const res = await fetch('/api/chat?mode=sessions');
+      if (res.ok) {
+        const data = (await res.json()) as { sessions?: ChatSessionSummary[] };
+        setSessions(data.sessions || []);
+      }
+    } finally {
+      setLoadingSessions(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (showHistory) void loadSessions();
+  }, [showHistory, loadSessions]);
 
   useEffect(() => {
     if (pendingQuote?.question) {
       setInput(pendingQuote.question);
+      if (pendingQuote.quote && article) {
+        setChatScope('article');
+      }
+      setShowHistory(false);
     }
-  }, [pendingQuote]);
+  }, [pendingQuote, article]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, loading]);
+    if (!showHistory) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages.length, loading, showHistory]);
 
   const sendMessage = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
@@ -68,7 +118,7 @@ export function BruxoChat({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          articleId: article?.id || null,
+          articleId: effectiveArticleId,
           message: text,
           highlightQuote: quoteToSend,
         }),
@@ -109,12 +159,16 @@ export function BruxoChat({
   };
 
   const handleClear = async () => {
-    const query = article ? `?articleId=${encodeURIComponent(article.id)}` : '';
+    if (!window.confirm('Apagar permanentemente esta conversa salva?')) return;
+    const query = effectiveArticleId
+      ? `?articleId=${encodeURIComponent(effectiveArticleId)}`
+      : '';
     await fetch(`/api/chat${query}`, { method: 'DELETE' });
     setMessages([]);
+    void loadSessions();
   };
 
-  const quickPrompts = article
+  const quickPrompts = effectiveArticleId && article
     ? [
         'Qual é o maior risco de viés deste estudo?',
         'Diferencie significância estatística e clínica aqui.',
@@ -129,35 +183,150 @@ export function BruxoChat({
   return (
     <aside className="h-full flex flex-col bg-zinc-50 dark:bg-obsidian-900 border-l border-zinc-200 dark:border-obsidian-700/80 overflow-hidden">
       {/* Header */}
-      <div className="shrink-0 p-3 border-b border-zinc-200 dark:border-obsidian-700/80 flex items-center justify-between gap-2 bg-white dark:bg-obsidian-900">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <BruxoIcon size="sm" />
-            <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-              Bruxo Cientista
-            </h2>
+      <div className="shrink-0 p-3 border-b border-zinc-200 dark:border-obsidian-700/80 bg-white dark:bg-obsidian-900 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <BruxoIcon size="sm" />
+              <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                Bruxo Cientista
+              </h2>
+            </div>
+            <p className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+              {effectiveArticleId && article
+                ? `Artigo: ${article.title}`
+                : 'Orientação geral · Metodologia + Biblioteca'}
+            </p>
           </div>
-          <p className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-            {article
-              ? `Contexto: ${article.title} + Biblioteca`
-              : 'Orientação geral · Metodologia + Biblioteca de estudos'}
-          </p>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowHistory((v) => !v)}
+              title="Histórico de conversas salvas"
+              className={cn(
+                'flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border transition-colors',
+                showHistory
+                  ? 'border-brown-500/40 bg-brown-500/15 text-brown-700 dark:text-brown-200'
+                  : 'border-zinc-200 dark:border-obsidian-700 text-zinc-500 dark:text-zinc-300 hover:border-brown-500/40'
+              )}
+            >
+              <History className="w-3 h-3" />
+              <span>Histórico</span>
+            </button>
+            {messages.length > 0 && !showHistory && (
+              <button
+                type="button"
+                onClick={handleClear}
+                title="Limpar conversa atual"
+                className="p-1.5 rounded text-zinc-400 hover:text-red-500 hover:bg-red-500/10"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
-        {messages.length > 0 && (
-          <button
-            type="button"
-            onClick={handleClear}
-            title="Limpar conversa"
-            className="p-1.5 rounded text-zinc-400 hover:text-red-500 hover:bg-red-500/10"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+
+        {/* Seletor rápido Artigo vs. Geral quando há artigo aberto */}
+        {article && !showHistory && (
+          <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-zinc-100 dark:bg-obsidian-850 border border-zinc-200 dark:border-obsidian-700/60 text-[10px]">
+            <button
+              type="button"
+              onClick={() => setChatScope('article')}
+              className={cn(
+                'py-1 px-2 rounded-md font-medium truncate transition-colors',
+                chatScope === 'article'
+                  ? 'bg-white dark:bg-obsidian-700 text-brown-700 dark:text-brown-200 shadow-sm'
+                  : 'text-zinc-500 dark:text-zinc-400'
+              )}
+            >
+              Este artigo
+            </button>
+            <button
+              type="button"
+              onClick={() => setChatScope('general')}
+              className={cn(
+                'py-1 px-2 rounded-md font-medium truncate transition-colors',
+                chatScope === 'general'
+                  ? 'bg-white dark:bg-obsidian-700 text-brown-700 dark:text-brown-200 shadow-sm'
+                  : 'text-zinc-500 dark:text-zinc-400'
+              )}
+            >
+              Orientação geral
+            </button>
+          </div>
         )}
       </div>
 
-      {/* Messages */}
+      {/* History Drawer or Messages */}
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
-        {messages.length === 0 ? (
+        {showHistory ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                Conversas salvas na nuvem ({sessions.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowHistory(false)}
+                className="text-[10px] text-brown-600 dark:text-brown-300 hover:underline"
+              >
+                Voltar
+              </button>
+            </div>
+
+            {loadingSessions ? (
+              <div className="py-8 flex justify-center text-xs text-zinc-500">
+                <Loader2 className="w-4 h-4 animate-spin text-brown-400" />
+              </div>
+            ) : sessions.length === 0 ? (
+              <div className="p-4 rounded-xl border border-dashed border-zinc-300 dark:border-obsidian-700 text-center text-[11px] text-zinc-500">
+                Nenhuma conversa salva ainda. Envie uma pergunta para o Bruxo e ela ficará guardada automaticamente no Supabase.
+              </div>
+            ) : (
+              sessions.map((s) => {
+                const isActive = s.articleId === effectiveArticleId;
+                return (
+                  <button
+                    key={s.articleId ?? '__general__'}
+                    type="button"
+                    onClick={() => {
+                      if (!s.articleId) {
+                        setChatScope('general');
+                        setShowHistory(false);
+                      } else if (onSelectArticleId) {
+                        onSelectArticleId(s.articleId);
+                        setChatScope('article');
+                        setShowHistory(false);
+                      }
+                    }}
+                    className={cn(
+                      'w-full text-left p-2.5 rounded-xl border transition-colors space-y-1',
+                      isActive
+                        ? 'bg-brown-500/10 border-brown-500/40'
+                        : 'bg-white dark:bg-obsidian-850 border-zinc-200 dark:border-obsidian-700/70 hover:border-brown-500/40'
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-1">
+                        <MessageSquare className="w-3 h-3 text-brown-400 shrink-0" />
+                        {s.title}
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                        {s.messageCount}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-zinc-500 dark:text-zinc-400 line-clamp-2">
+                      {s.lastMessagePreview}
+                    </p>
+                    <p className="text-[9px] font-mono text-zinc-400">
+                      {new Date(s.lastActivityAt).toLocaleString('pt-BR')}
+                    </p>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        ) : messages.length === 0 ? (
           <div className="space-y-3 py-4">
             <div className="p-3 rounded-xl bg-white dark:bg-obsidian-850 border border-zinc-200 dark:border-obsidian-700/70 space-y-1.5">
               <p className="text-xs font-medium text-zinc-800 dark:text-zinc-100 flex items-center gap-1.5">

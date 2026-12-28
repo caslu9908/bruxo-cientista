@@ -15,6 +15,7 @@ import {
 import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { BruxoIcon } from '@/components/ui/BruxoIcon';
 import {
   renderCriticalAnalysisMarkdown,
   triggerMarkdownDownload,
@@ -193,7 +194,9 @@ export function CriticalAnalysisPanel({
 
       {!a ? (
         <div className="p-10 rounded-xl border border-dashed border-zinc-300 dark:border-obsidian-700 text-center space-y-2">
-          <p className="text-2xl">🧙🏿‍♂️🔬</p>
+          <div className="flex justify-center">
+            <BruxoIcon size="md" />
+          </div>
           <p className="text-sm font-medium text-zinc-700 dark:text-zinc-200">
             Nenhuma Ficha Crítica gerada ainda
           </p>

@@ -13,6 +13,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { BruxoIcon } from '@/components/ui/BruxoIcon';
 import type { Article, ChatMessage } from '@/types';
 
 interface BruxoChatProps {
@@ -119,8 +120,8 @@ export function BruxoChat({
       {/* Header */}
       <div className="shrink-0 p-3 border-b border-zinc-200 dark:border-obsidian-700/80 flex items-center justify-between gap-2 bg-white dark:bg-obsidian-900">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span className="text-base leading-none">🧙🏿‍♂️🔬</span>
+          <div className="flex items-center gap-2">
+            <BruxoIcon size="sm" />
             <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               Bruxo Cientista
             </h2>

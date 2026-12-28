@@ -13,6 +13,7 @@ import {
 import { useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import { useEffect, useState } from 'react';
+import { BruxoIcon } from '@/components/ui/BruxoIcon';
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 import type { AppSettings, CenterView } from '@/types';
@@ -83,15 +84,13 @@ export function TopBar({
     <header className="h-12 shrink-0 flex items-center justify-between px-3 border-b border-zinc-200 dark:border-obsidian-700/80 bg-white dark:bg-obsidian-900 select-none">
       {/* Brand */}
       <div className="flex items-center gap-2 shrink-0">
-        <span className="text-lg leading-none shrink-0" aria-hidden>
-          🧙🏿‍♂️🔬
-        </span>
+        <BruxoIcon size="sm" />
         <div className="flex flex-col leading-tight">
           <span className="font-semibold text-sm tracking-tight text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
             Bruxo Cientista
           </span>
           <span className="text-[10px] text-zinc-500 dark:text-zinc-400 hidden xl:block whitespace-nowrap">
-            Workspace Local-First · Prática Baseada em Evidências
+            Workspace Científico · Prática Baseada em Evidências
           </span>
         </div>
       </div>

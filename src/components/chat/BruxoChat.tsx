@@ -139,8 +139,8 @@ export function BruxoChat({
           </div>
           <p className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
             {article
-              ? `Contexto: ${article.title}`
-              : 'Orientação geral · RAG de Metodologia ativo'}
+              ? `Contexto: ${article.title} + Biblioteca`
+              : 'Orientação geral · Metodologia + Biblioteca de estudos'}
           </p>
         </div>
         {messages.length > 0 && (

@@ -1,9 +1,11 @@
+import type { LibraryContextResult } from '@/lib/rag/library-retriever';
 import type { Article, MethodologyChunkHit } from '@/types';
 
 export function buildBruxoSystemPrompt(params: {
   methodologyHits: MethodologyChunkHit[];
   article?: Article | null;
   articleFullTextSnippet?: string | null;
+  libraryContext?: LibraryContextResult | null;
 }): string {
   const methodologySection =
     params.methodologyHits.length > 0
@@ -31,6 +33,37 @@ ${a.analysis ? `\n### Resumo da Ficha Crítica já gerada:\nCerteza: ${a.analysi
 `;
   }
 
+  let librarySection = '';
+  if (params.libraryContext && params.libraryContext.totalArticles > 0) {
+    const lib = params.libraryContext;
+    const relBlocks = lib.relevantArticles
+      .map((a, i) => {
+        const parts = [
+          `[Estudo ${i + 1}: "${a.title}" (${a.year ?? 's/d'}${a.journal ? ` · ${a.journal}` : ''}) — ${a.studyType ?? 'Artigo'}, Nível ${a.evidenceLevel}]`,
+        ];
+        if (a.authors.length > 0) parts.push(`Autores: ${a.authors.slice(0, 5).join(', ')}`);
+        if (a.abstract) parts.push(`Resumo: ${a.abstract}`);
+        if (a.analysisFindings) parts.push(`Achados da Ficha Crítica: ${a.analysisFindings}`);
+        if (a.analysisVerdict) parts.push(`Veredito da Ficha Crítica: ${a.analysisVerdict}`);
+        if (a.notesExcerpt) parts.push(`Notas do usuário: ${a.notesExcerpt}`);
+        if (a.fullTextExcerpt) parts.push(`Trecho do PDF: ${a.fullTextExcerpt}`);
+        return parts.join('\n');
+      })
+      .join('\n\n---\n\n');
+
+    librarySection = `
+<biblioteca_de_estudos_importados total="${lib.totalArticles}">
+Catálogo recente dos estudos importados pelo usuário (${lib.totalArticles} no total):
+${lib.catalogSummary.join('\n')}
+
+${relBlocks ? `Detalhes dos estudos mais relevantes para esta conversa:\n\n${relBlocks}` : ''}
+</biblioteca_de_estudos_importados>
+
+# Uso da Biblioteca de Estudos Importados
+- Você **TEM** acesso aos estudos importados acima. Cruza e referencia esses estudos ativamente (citando título, autores e ano reais) quando pertinente à pergunta do usuário.
+- Nunca invente dados que não estejam listados no resumo/ficha/trecho fornecido acima. Se só houver resumo ou título, avise com transparência.`;
+  }
+
   return `# Identidade
 Você é o **Bruxo Cientista** (🧙🏿‍♂️🔬), um orientador de leitura científica sênior, pesquisador experiente em metodologia de pesquisa, epistemologia, bioestatística e prática baseada em evidências na área da Saúde.
 
@@ -54,6 +87,7 @@ Use estes materiais como **critério de referência soberano** ao avaliar qualqu
 ${methodologySection}
 </constituicao_metodologica>
 ${articleContext}
+${librarySection}
 
 # Estilo de Resposta
 - Responda sempre em **Português do Brasil**, com Markdown bem estruturado (listas curtas, negrito para conceitos-chave, sem enrolação).

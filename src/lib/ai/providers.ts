@@ -154,24 +154,40 @@ export async function generateCompletion(params: {
       }>;
     }
 
-    const callGeminiOnce = async (modelId: string) => {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body: requestBody,
+    const callGeminiOnce = async (modelId: string, timeoutMs: number) => {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey,
+            },
+            body: requestBody,
+            signal: AbortSignal.timeout(timeoutMs),
+          }
+        );
+        if (res.ok) {
+          const data = (await res.json()) as GeminiResponseData;
+          return { ok: true as const, status: res.status, data, errText: '' };
         }
-      );
-      if (res.ok) {
-        const data = (await res.json()) as GeminiResponseData;
-        return { ok: true as const, status: res.status, data, errText: '' };
+        const errText = await res.text();
+        return { ok: false as const, status: res.status, data: null, errText };
+      } catch (err) {
+        const isTimeout =
+          err instanceof Error &&
+          (err.name === 'TimeoutError' || err.name === 'AbortError');
+        if (isTimeout) {
+          return {
+            ok: false as const,
+            status: 504,
+            data: null,
+            errText: 'Tempo limite da tentativa excedido.',
+          };
+        }
+        throw err;
       }
-      const errText = await res.text();
-      return { ok: false as const, status: res.status, data: null, errText };
     };
 
     const extractGeminiText = (data: GeminiResponseData) => {
@@ -228,28 +244,28 @@ export async function generateCompletion(params: {
     };
 
     const isRetryableStatus = (status: number) =>
-      status === 503 || status === 429 || status === 404;
+      status === 503 || status === 504 || status === 429 || status === 404;
 
     const cleanModel = model.trim().replace(/^models\//i, '');
-    let attempt = await callGeminiOnce(cleanModel);
+    let attempt = await callGeminiOnce(cleanModel, 22000);
     if (attempt.ok) {
       return { text: extractGeminiText(attempt.data), provider, model: cleanModel };
     }
 
-    // Retry once after 1.5s on temporary 503/429
+    // Retry once after 1.5s only on quick 503/429 (on 504 timeout jump straight to fast fallbacks)
     if (attempt.status === 503 || attempt.status === 429) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      attempt = await callGeminiOnce(cleanModel);
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      attempt = await callGeminiOnce(cleanModel, 18000);
       if (attempt.ok) {
         return { text: extractGeminiText(attempt.data), provider, model: cleanModel };
       }
     }
 
-    // Automatically fall back to up to 3 alternative available Gemini models
+    // Automatically fall back to up to 2 alternative available Gemini models (keeps total under Vercel 60s)
     if (isRetryableStatus(attempt.status)) {
-      const fallbacks = await discoverFallbackModels(cleanModel);
+      const fallbacks = (await discoverFallbackModels(cleanModel)).slice(0, 2);
       for (const altModel of fallbacks) {
-        const altAttempt = await callGeminiOnce(altModel);
+        const altAttempt = await callGeminiOnce(altModel, 14000);
         if (altAttempt.ok) {
           return {
             text: extractGeminiText(altAttempt.data),
@@ -260,9 +276,9 @@ export async function generateCompletion(params: {
         attempt = altAttempt;
       }
 
-      if (attempt.status === 503 || attempt.status === 429) {
+      if (attempt.status === 503 || attempt.status === 429 || attempt.status === 504) {
         throw new Error(
-          `Os servidores gratuitos do Google Gemini estão em pico temporário de demanda (HTTP ${attempt.status}) mesmo após tentar modelos alternativos automaticamente. Aguarde cerca de 30–60 segundos e clique novamente.`
+          `Os servidores gratuitos do Google Gemini estão em pico temporário ou lentos no momento (HTTP ${attempt.status}) mesmo após tentar modelos alternativos automaticamente. Aguarde cerca de 30–60 segundos e envie novamente.`
         );
       }
     }

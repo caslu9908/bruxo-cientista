@@ -7,6 +7,7 @@ import {
   getRawSettings,
   listChatMessages,
 } from '@/lib/db/queries';
+import { retrieveLibraryContext } from '@/lib/rag/library-retriever';
 import { retrieveMethodologyContext } from '@/lib/rag/retriever';
 import { requireAuth } from '@/lib/supabase/server';
 
@@ -60,12 +61,10 @@ export async function POST(request: Request) {
     ]);
 
     const ragQuery = `${messageText} ${highlightQuote || ''} ${article?.title || ''} ${article?.studyType || ''}`;
-    const methodologyHits = await retrieveMethodologyContext(
-      supabase,
-      user.id,
-      ragQuery,
-      6
-    );
+    const [methodologyHits, libraryContext] = await Promise.all([
+      retrieveMethodologyContext(supabase, user.id, ragQuery, 4),
+      retrieveLibraryContext(supabase, user.id, ragQuery, articleId, 4),
+    ]);
 
     const composedUserContent = highlightQuote
       ? `> Trecho grifado do artigo:\n> "${highlightQuote}"\n\n${messageText}`
@@ -75,15 +74,16 @@ export async function POST(request: Request) {
       methodologyHits,
       article,
       articleFullTextSnippet: rawTextObj.fullText
-        ? rawTextObj.fullText.slice(0, 9000)
+        ? rawTextObj.fullText.slice(0, 6000)
         : null,
+      libraryContext,
     });
 
     const result = await generateCompletion({
       rawSettings,
       system,
       messages: [
-        ...history.slice(-10).map((m) => ({
+        ...history.slice(-6).map((m) => ({
           role: m.role,
           content: m.highlightQuote
             ? `> "${m.highlightQuote}"\n\n${m.content}`

@@ -6,6 +6,8 @@ import {
   Copy,
   FileCheck2,
   FileText,
+  Languages,
+  Loader2,
   NotebookPen,
   Plus,
   Star,
@@ -57,7 +59,16 @@ export function ArticleWorkspace({
   const [showTagInput, setShowTagInput] = useState(false);
   const [attachingPdf, setAttachingPdf] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [translating, setTranslating] = useState(false);
+  const [showPt, setShowPt] = useState(false);
+  const [translations, setTranslations] = useState<
+    Record<string, { titlePt: string; abstractPt: string | null }>
+  >({});
   const attachInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setShowPt(false);
+  }, [article?.id]);
 
   useEffect(() => {
     if (!article) {
@@ -201,6 +212,48 @@ export function ArticleWorkspace({
     }
   };
 
+  const currentTr = translations[article.id];
+  const displayTitle = showPt && currentTr ? currentTr.titlePt : article.title;
+  const displayAbstract =
+    showPt && currentTr ? currentTr.abstractPt ?? article.abstract : article.abstract;
+
+  const handleToggleTranslate = async () => {
+    if (translations[article.id]) {
+      setShowPt((v) => !v);
+      return;
+    }
+    setTranslating(true);
+    try {
+      const res = await fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: [
+            {
+              id: article.id,
+              title: article.title,
+              abstract: article.abstract,
+            },
+          ],
+        }),
+      });
+      const data = (await res.json()) as {
+        translations?: Record<string, { titlePt: string; abstractPt: string | null }>;
+        error?: string;
+      };
+      if (!res.ok) {
+        window.alert(data.error || 'Erro ao traduzir para PT-BR.');
+        return;
+      }
+      if (data.translations?.[article.id]) {
+        setTranslations((prev) => ({ ...prev, ...data.translations }));
+        setShowPt(true);
+      }
+    } finally {
+      setTranslating(false);
+    }
+  };
+
   return (
     <div className="h-full flex flex-col overflow-hidden bg-white dark:bg-obsidian-900">
       {/* Article Metadata Header */}
@@ -211,22 +264,48 @@ export function ArticleWorkspace({
               {article.isHighImpact && (
                 <Star className="w-3.5 h-3.5 inline fill-alchemy-400 text-alchemy-400 mr-1 -mt-0.5" />
               )}
-              {article.title}
+              {displayTitle}
             </h1>
+            {showPt && currentTr && currentTr.titlePt !== article.title && (
+              <p className="text-[10px] text-zinc-400 italic truncate mt-0.5">
+                Original: {article.title}
+              </p>
+            )}
             <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
               {formatAuthorsShort(article.authors)}
               {article.year ? ` · ${article.year}` : ''}
               {article.journal ? ` · ${article.journal}` : ''}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleDelete}
-            title="Remover artigo"
-            className="p-1.5 rounded text-zinc-400 hover:text-red-500 hover:bg-red-500/10 shrink-0"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              disabled={translating}
+              onClick={handleToggleTranslate}
+              title={showPt ? 'Ver título e resumo originais' : 'Traduzir título e resumo para PT-BR'}
+              className={cn(
+                'flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border transition-colors',
+                showPt
+                  ? 'border-brown-500/40 bg-brown-500/15 text-brown-700 dark:text-brown-200'
+                  : 'border-zinc-200 dark:border-obsidian-700 text-zinc-500 dark:text-zinc-300 hover:border-brown-500/40'
+              )}
+            >
+              {translating ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Languages className="w-3 h-3" />
+              )}
+              <span>{showPt ? 'EN' : 'PT-BR'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              title="Remover artigo"
+              className="p-1.5 rounded text-zinc-400 hover:text-red-500 hover:bg-red-500/10"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Metadata pills + folder + tags */}
@@ -445,7 +524,7 @@ export function ArticleWorkspace({
                     Resumo Disponível
                   </div>
                   <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300 font-serif">
-                    {article.abstract}
+                    {displayAbstract}
                   </p>
                 </div>
               )}

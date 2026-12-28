@@ -1,7 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type ImperativePanelHandle,
+  Panel,
+  PanelGroup,
+  PanelResizeHandle,
+} from 'react-resizable-panels';
 import { BruxoChat } from '@/components/chat/BruxoChat';
 import { DiscoverView } from '@/components/discover/DiscoverView';
 import { SmartConnectionsView } from '@/components/graph/SmartConnectionsView';
@@ -41,6 +46,38 @@ export function BruxoWorkspace() {
     quote: string;
     question?: string;
   } | null>(null);
+
+  const leftPanelRef = useRef<ImperativePanelHandle>(null);
+  const rightPanelRef = useRef<ImperativePanelHandle>(null);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+
+  const toggleLeftPanel = useCallback(() => {
+    const panel = leftPanelRef.current;
+    if (!panel) return;
+    if (panel.isCollapsed()) {
+      panel.expand();
+    } else {
+      panel.collapse();
+    }
+  }, []);
+
+  const toggleRightPanel = useCallback(() => {
+    const panel = rightPanelRef.current;
+    if (!panel) return;
+    if (panel.isCollapsed()) {
+      panel.expand();
+    } else {
+      panel.collapse();
+    }
+  }, []);
+
+  const ensureRightPanelOpen = useCallback(() => {
+    const panel = rightPanelRef.current;
+    if (panel?.isCollapsed()) {
+      panel.expand();
+    }
+  }, []);
 
   const refreshFoldersAndTags = useCallback(async () => {
     const [fRes, tRes] = await Promise.all([fetch('/api/folders'), fetch('/api/tags')]);
@@ -201,12 +238,27 @@ export function BruxoWorkspace() {
         settings={settings}
         onOpenSettings={() => setSettingsOpen(true)}
         methodologyCount={methodologyDocs.length}
+        leftCollapsed={leftCollapsed}
+        rightCollapsed={rightCollapsed}
+        onToggleLeft={toggleLeftPanel}
+        onToggleRight={toggleRightPanel}
       />
 
       <main className="flex-1 overflow-hidden">
         <PanelGroup direction="horizontal" autoSaveId="bruxo-cientista-layout">
           {/* Coluna Esquerda: Biblioteca Temática */}
-          <Panel defaultSize={22} minSize={15} maxSize={36}>
+          <Panel
+            ref={leftPanelRef}
+            id="left-sidebar"
+            order={1}
+            defaultSize={22}
+            minSize={15}
+            maxSize={36}
+            collapsible
+            collapsedSize={0}
+            onCollapse={() => setLeftCollapsed(true)}
+            onExpand={() => setLeftCollapsed(false)}
+          >
             <LibrarySidebar
               folders={folders}
               tags={tags}
@@ -234,14 +286,17 @@ export function BruxoWorkspace() {
           <PanelResizeHandle className="w-1 bg-zinc-200 dark:bg-obsidian-800 cursor-col-resize" />
 
           {/* Coluna Central: Leitor / Buscador / Smart Connections / Metodologia */}
-          <Panel defaultSize={50} minSize={32}>
+          <Panel id="center-pane" order={2} defaultSize={50} minSize={32}>
             {centerView === 'reader' && (
               <ArticleWorkspace
                 article={selectedArticle}
                 folders={folders}
                 onArticleUpdated={handleArticleUpdated}
                 onArticleDeleted={handleArticleDeleted}
-                onSendToChat={(quote, question) => setPendingQuote({ quote, question })}
+                onSendToChat={(quote, question) => {
+                  setPendingQuote({ quote, question });
+                  ensureRightPanelOpen();
+                }}
                 onOpenDiscover={() => setCenterView('discover')}
                 onOpenSettings={() => setSettingsOpen(true)}
               />
@@ -262,6 +317,7 @@ export function BruxoWorkspace() {
                 onSelectArticleId={handleSelectArticleById}
                 onExploreConnection={(prompt) => {
                   setPendingQuote({ quote: '', question: prompt });
+                  ensureRightPanelOpen();
                 }}
               />
             )}
@@ -277,7 +333,18 @@ export function BruxoWorkspace() {
           <PanelResizeHandle className="w-1 bg-zinc-200 dark:bg-obsidian-800 cursor-col-resize" />
 
           {/* Coluna Direita: Chat do Bruxo Cientista */}
-          <Panel defaultSize={28} minSize={20} maxSize={45}>
+          <Panel
+            ref={rightPanelRef}
+            id="right-chat"
+            order={3}
+            defaultSize={28}
+            minSize={20}
+            maxSize={45}
+            collapsible
+            collapsedSize={0}
+            onCollapse={() => setRightCollapsed(true)}
+            onExpand={() => setRightCollapsed(false)}
+          >
             <BruxoChat
               article={selectedArticle}
               pendingQuote={pendingQuote}

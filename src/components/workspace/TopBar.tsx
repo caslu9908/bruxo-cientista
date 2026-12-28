@@ -5,6 +5,10 @@ import {
   LogOut,
   Moon,
   Network,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   ScrollText,
   Search,
   Settings,
@@ -24,6 +28,10 @@ interface TopBarProps {
   settings: AppSettings | null;
   onOpenSettings: () => void;
   methodologyCount: number;
+  leftCollapsed: boolean;
+  rightCollapsed: boolean;
+  onToggleLeft: () => void;
+  onToggleRight: () => void;
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -39,6 +47,10 @@ export function TopBar({
   settings,
   onOpenSettings,
   methodologyCount,
+  leftCollapsed,
+  rightCollapsed,
+  onToggleLeft,
+  onToggleRight,
 }: TopBarProps) {
   const { theme, setTheme } = useTheme();
   const router = useRouter();
@@ -82,8 +94,26 @@ export function TopBar({
 
   return (
     <header className="h-12 shrink-0 flex items-center justify-between px-3 border-b border-zinc-200 dark:border-obsidian-700/80 bg-white dark:bg-obsidian-900 select-none">
-      {/* Brand */}
+      {/* Brand + Left sidebar toggle */}
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onToggleLeft}
+          title={leftCollapsed ? 'Mostrar pastas temáticas' : 'Recolher pastas temáticas'}
+          aria-label={leftCollapsed ? 'Mostrar pastas temáticas' : 'Recolher pastas temáticas'}
+          className={cn(
+            'p-1.5 rounded-md transition-colors',
+            leftCollapsed
+              ? 'bg-brown-500/15 text-brown-700 dark:text-brown-300 hover:bg-brown-500/25'
+              : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-obsidian-800 hover:text-zinc-900 dark:hover:text-zinc-100'
+          )}
+        >
+          {leftCollapsed ? (
+            <PanelLeftOpen className="w-4 h-4" />
+          ) : (
+            <PanelLeftClose className="w-4 h-4" />
+          )}
+        </button>
         <BruxoIcon size="sm" />
         <div className="flex flex-col leading-tight">
           <span className="font-semibold text-sm tracking-tight text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
@@ -168,6 +198,27 @@ export function TopBar({
           className="p-1.5 rounded-md text-zinc-600 dark:text-zinc-400 hover:bg-red-500/10 hover:text-red-500 transition-colors"
         >
           <LogOut className="w-4 h-4" />
+        </button>
+
+        <div className="w-px h-5 bg-zinc-200 dark:bg-obsidian-700/80 mx-0.5" />
+
+        <button
+          type="button"
+          onClick={onToggleRight}
+          title={rightCollapsed ? 'Mostrar chat do Bruxo Cientista' : 'Recolher chat do Bruxo Cientista'}
+          aria-label={rightCollapsed ? 'Mostrar chat do Bruxo Cientista' : 'Recolher chat do Bruxo Cientista'}
+          className={cn(
+            'p-1.5 rounded-md transition-colors',
+            rightCollapsed
+              ? 'bg-brown-500/15 text-brown-700 dark:text-brown-300 hover:bg-brown-500/25'
+              : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-obsidian-800 hover:text-zinc-900 dark:hover:text-zinc-100'
+          )}
+        >
+          {rightCollapsed ? (
+            <PanelRightOpen className="w-4 h-4" />
+          ) : (
+            <PanelRightClose className="w-4 h-4" />
+          )}
         </button>
       </div>
     </header>

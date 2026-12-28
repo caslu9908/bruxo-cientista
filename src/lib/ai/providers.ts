@@ -60,6 +60,7 @@ export async function generateCompletion(params: {
   maxTokens?: number;
   temperature?: number;
   jsonMode?: boolean;
+  responseSchema?: Record<string, unknown>;
 }): Promise<LlmResult> {
   const { provider, model, ollamaBaseUrl } = getActiveProviderConfigFromRaw(
     params.rawSettings
@@ -152,6 +153,7 @@ export async function generateCompletion(params: {
             temperature,
             maxOutputTokens: maxTokens,
             ...(params.jsonMode ? { responseMimeType: 'application/json' } : {}),
+            ...(params.responseSchema ? { responseSchema: params.responseSchema } : {}),
           },
         }),
       }
@@ -162,13 +164,17 @@ export async function generateCompletion(params: {
       throw new Error(`Erro na API Gemini (${res.status}): ${errText.slice(0, 300)}`);
     }
     const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+      }>;
     };
-    const text =
-      data.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text || '')
-        .join('')
-        .trim() || '';
+    const parts = data.candidates?.[0]?.content?.parts ?? [];
+    const nonThought = parts.filter((p) => !p.thought);
+    const chosen = nonThought.length > 0 ? nonThought : parts;
+    const text = chosen
+      .map((p) => p.text || '')
+      .join('')
+      .trim();
     return { text, provider, model };
   }
 

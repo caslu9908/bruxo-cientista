@@ -2,6 +2,124 @@ import type { Article, CriticalAnalysis, MethodologyChunkHit } from '@/types';
 import { buildBruxoSystemPrompt } from './persona';
 import { generateCompletion } from './providers';
 
+const CRITICAL_ANALYSIS_RESPONSE_SCHEMA: Record<string, unknown> = {
+  type: 'OBJECT',
+  properties: {
+    picoPeco: {
+      type: 'OBJECT',
+      properties: {
+        tipo: { type: 'STRING', enum: ['PICO', 'PECO', 'Descritivo'] },
+        populacao: { type: 'STRING' },
+        intervencaoOuExposicao: { type: 'STRING' },
+        comparador: { type: 'STRING' },
+        desfechos: { type: 'STRING' },
+        sintese: { type: 'STRING' },
+      },
+      required: ['tipo', 'populacao', 'intervencaoOuExposicao', 'comparador', 'desfechos', 'sintese'],
+    },
+    hierarquiaEvidencia: {
+      type: 'OBJECT',
+      properties: {
+        tipoEstudo: { type: 'STRING' },
+        nivelPiramide: { type: 'STRING' },
+        certezaQualitativa: {
+          type: 'STRING',
+          enum: ['Alta', 'Moderada', 'Baixa', 'Muito Baixa', 'Indeterminada'],
+        },
+        justificativa: { type: 'STRING' },
+        consensosEMetaAnalises: { type: 'STRING' },
+      },
+      required: ['tipoEstudo', 'nivelPiramide', 'certezaQualitativa', 'justificativa', 'consensosEMetaAnalises'],
+    },
+    publicoAmostra: {
+      type: 'OBJECT',
+      properties: {
+        tamanhoAmostral: { type: 'STRING' },
+        criteriosInclusaoExclusao: { type: 'STRING' },
+        poderEstatistico: { type: 'STRING' },
+        validadeExterna: { type: 'STRING' },
+      },
+      required: ['tamanhoAmostral', 'criteriosInclusaoExclusao', 'poderEstatistico', 'validadeExterna'],
+    },
+    metodologiaEstatistica: {
+      type: 'OBJECT',
+      properties: {
+        desenhoResumo: { type: 'STRING' },
+        metodosEstatisticos: { type: 'STRING' },
+        adequacao: { type: 'STRING' },
+      },
+      required: ['desenhoResumo', 'metodosEstatisticos', 'adequacao'],
+    },
+    riscoDeVies: {
+      type: 'OBJECT',
+      properties: {
+        classificacaoGeral: {
+          type: 'STRING',
+          enum: ['Baixo', 'Algumas Preocupações', 'Alto', 'Crítico', 'Não Avaliável'],
+        },
+        conflitosEFinanciamento: { type: 'STRING' },
+        randomizacaoECegamento: { type: 'STRING' },
+        perdasESeguimento: { type: 'STRING' },
+        phackingESpin: { type: 'STRING' },
+        sintese: { type: 'STRING' },
+      },
+      required: [
+        'classificacaoGeral',
+        'conflitosEFinanciamento',
+        'randomizacaoECegamento',
+        'perdasESeguimento',
+        'phackingESpin',
+        'sintese',
+      ],
+    },
+    resultadosPrincipais: {
+      type: 'OBJECT',
+      properties: {
+        achadosChave: { type: 'STRING' },
+        significanciaEstatisticaVsClinica: { type: 'STRING' },
+        tamanhosDeEfeitoEIC: { type: 'STRING' },
+      },
+      required: ['achadosChave', 'significanciaEstatisticaVsClinica', 'tamanhosDeEfeitoEIC'],
+    },
+    limitacoesELacunas: {
+      type: 'OBJECT',
+      properties: {
+        limitacoesPrincipais: { type: 'ARRAY', items: { type: 'STRING' } },
+        perguntasNaoRespondidas: { type: 'ARRAY', items: { type: 'STRING' } },
+      },
+      required: ['limitacoesPrincipais', 'perguntasNaoRespondidas'],
+    },
+    vereditoCritico: {
+      type: 'OBJECT',
+      properties: {
+        pontosPositivos: { type: 'ARRAY', items: { type: 'STRING' } },
+        pontosNegativos: { type: 'ARRAY', items: { type: 'STRING' } },
+        sinteseHonesta: { type: 'STRING' },
+        referenciasMetodologia: { type: 'ARRAY', items: { type: 'STRING' } },
+      },
+      required: ['pontosPositivos', 'pontosNegativos', 'sinteseHonesta', 'referenciasMetodologia'],
+    },
+    conceitosChave: { type: 'ARRAY', items: { type: 'STRING' } },
+  },
+  required: [
+    'picoPeco',
+    'hierarquiaEvidencia',
+    'publicoAmostra',
+    'metodologiaEstatistica',
+    'riscoDeVies',
+    'resultadosPrincipais',
+    'limitacoesELacunas',
+    'vereditoCritico',
+    'conceitosChave',
+  ],
+};
+
+function sanitizeJsonString(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/,\s*([}\]])/g, '$1');
+}
+
 function extractJsonObject(raw: string): Record<string, unknown> {
   const fenced = raw.match(/```json\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1] : raw;
@@ -10,7 +128,12 @@ function extractJsonObject(raw: string): Record<string, unknown> {
   if (start === -1 || end === -1 || end <= start) {
     throw new Error('A resposta da IA não continha um JSON válido para a Ficha Técnica.');
   }
-  return JSON.parse(candidate.slice(start, end + 1)) as Record<string, unknown>;
+  const slice = candidate.slice(start, end + 1);
+  try {
+    return JSON.parse(slice) as Record<string, unknown>;
+  } catch {
+    return JSON.parse(sanitizeJsonString(slice)) as Record<string, unknown>;
+  }
 }
 
 function asString(v: unknown, fallback = 'Não informado no texto disponível.'): string {
@@ -98,9 +221,10 @@ Retorne **EXCLUSIVAMENTE** um objeto JSON válido (sem texto antes ou depois) se
     rawSettings: params.rawSettings,
     system,
     messages: [{ role: 'user', content: userPrompt }],
-    maxTokens: 4096,
+    maxTokens: 8192,
     temperature: 0.2,
     jsonMode: true,
+    responseSchema: CRITICAL_ANALYSIS_RESPONSE_SCHEMA,
   });
 
   const parsed = extractJsonObject(result.text);

@@ -25,7 +25,15 @@ function extractJsonArrayOrObject(raw: string): unknown {
   if (start === -1 || end === -1 || end <= start) {
     throw new Error('A resposta da IA não retornou um JSON válido para tradução.');
   }
-  return JSON.parse(candidate.slice(start, end + 1));
+  const slice = candidate.slice(start, end + 1);
+  try {
+    return JSON.parse(slice);
+  } catch {
+    const cleaned = slice
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+      .replace(/,\s*([}\]])/g, '$1');
+    return JSON.parse(cleaned);
+  }
 }
 
 export async function POST(request: Request) {
@@ -71,7 +79,7 @@ Regras obrigatórias:
       rawSettings,
       system,
       messages: [{ role: 'user', content: userPrompt }],
-      maxTokens: 4500,
+      maxTokens: 8192,
       temperature: 0.15,
       jsonMode: true,
     });

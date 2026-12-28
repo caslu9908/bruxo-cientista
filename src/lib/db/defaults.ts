@@ -67,7 +67,7 @@ const preferGemini = Boolean(process.env.GEMINI_API_KEY && !process.env.ANTHROPI
 
 export const DEFAULT_SETTINGS: Record<string, string> = {
   ai_provider: preferGemini ? 'gemini' : 'anthropic',
-  ai_model: preferGemini ? 'gemini-2.5-flash' : 'claude-sonnet-4-20250514',
+  ai_model: preferGemini ? 'gemini-3.5-flash' : 'claude-sonnet-4-20250514',
   embedding_mode: 'local',
   embedding_api_provider: 'openai',
   ollama_base_url: process.env.OLLAMA_BASE_URL || 'http://localhost:11434',

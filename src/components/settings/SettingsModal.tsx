@@ -1,7 +1,7 @@
 'use client';
 
-import { Check, Loader2, Save, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Check, Loader2, RefreshCw, Save, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import type { AiProvider, AppSettings, EmbeddingMode } from '@/types';
 
 interface SettingsModalProps {
@@ -11,9 +11,14 @@ interface SettingsModalProps {
   onSaved: (settings: AppSettings) => void;
 }
 
+interface DiscoveredModel {
+  id: string;
+  displayName: string;
+}
+
 const DEFAULT_MODELS: Record<AiProvider, string> = {
   anthropic: 'claude-sonnet-4-20250514',
-  gemini: 'gemini-2.5-flash',
+  gemini: 'gemini-3.5-flash',
   openai: 'gpt-4o-mini',
   ollama: 'llama3.1:8b',
 };
@@ -36,6 +41,30 @@ export function SettingsModal({
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [geminiModels, setGeminiModels] = useState<DiscoveredModel[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+
+  const fetchGeminiModels = useCallback(async () => {
+    setLoadingModels(true);
+    setModelsError(null);
+    try {
+      const res = await fetch('/api/settings/models?provider=gemini');
+      const data = (await res.json()) as {
+        models?: DiscoveredModel[];
+        error?: string;
+      };
+      if (!res.ok) {
+        setModelsError(data.error || 'Não foi possível carregar os modelos da chave.');
+        return;
+      }
+      setGeminiModels(data.models || []);
+    } catch {
+      setModelsError('Falha de conexão ao listar modelos.');
+    } finally {
+      setLoadingModels(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!settings || !open) return;
@@ -50,13 +79,20 @@ export function SettingsModal({
     setOpenaiApiKey('');
     setGeminiApiKey('');
     setSaved(false);
-  }, [settings, open]);
+    setModelsError(null);
+    if (settings.aiProvider === 'gemini' && settings.hasGeminiKey) {
+      void fetchGeminiModels();
+    }
+  }, [settings, open, fetchGeminiModels]);
 
   if (!open) return null;
 
   const handleProviderChange = (p: AiProvider) => {
     setAiProvider(p);
     setAiModel(DEFAULT_MODELS[p]);
+    if (p === 'gemini' && settings?.hasGeminiKey && geminiModels.length === 0) {
+      void fetchGeminiModels();
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -118,7 +154,7 @@ export function SettingsModal({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {(
                 [
-                  { id: 'anthropic', label: 'Claude (padrão)' },
+                  { id: 'anthropic', label: 'Claude' },
                   { id: 'gemini', label: 'Gemini' },
                   { id: 'openai', label: 'OpenAI' },
                   { id: 'ollama', label: 'Ollama local' },
@@ -138,14 +174,62 @@ export function SettingsModal({
                 </button>
               ))}
             </div>
-            <div>
-              <label className="text-[11px] text-zinc-500 block mb-1">Modelo</label>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] text-zinc-500">Modelo</label>
+                {aiProvider === 'gemini' && settings?.hasGeminiKey && (
+                  <button
+                    type="button"
+                    disabled={loadingModels}
+                    onClick={fetchGeminiModels}
+                    className="flex items-center gap-1 text-[10px] text-brown-600 dark:text-brown-300 hover:underline disabled:opacity-50"
+                  >
+                    {loadingModels ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3 h-3" />
+                    )}
+                    Atualizar lista da minha chave
+                  </button>
+                )}
+              </div>
+
+              {aiProvider === 'gemini' && geminiModels.length > 0 && (
+                <select
+                  value={geminiModels.some((m) => m.id === aiModel) ? aiModel : ''}
+                  onChange={(e) => {
+                    if (e.target.value) setAiModel(e.target.value);
+                  }}
+                  className="w-full px-3 py-1.5 rounded-lg bg-brown-500/10 border border-brown-500/40 font-mono text-[11px] text-zinc-900 dark:text-brown-100"
+                >
+                  <option value="">— Escolha um modelo disponível na sua chave —</option>
+                  {geminiModels.map((m) => (
+                    <option key={m.id} value={m.id} className="bg-white dark:bg-obsidian-900">
+                      {m.id} ({m.displayName})
+                    </option>
+                  ))}
+                </select>
+              )}
+
               <input
                 type="text"
                 value={aiModel}
                 onChange={(e) => setAiModel(e.target.value)}
+                placeholder={DEFAULT_MODELS[aiProvider]}
                 className="w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-obsidian-850 border border-zinc-200 dark:border-obsidian-700 font-mono text-[11px]"
               />
+
+              {aiProvider === 'gemini' && modelsError && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-300">
+                  {modelsError}
+                </p>
+              )}
+
+              {aiProvider === 'gemini' && (
+                <p className="text-[10px] text-zinc-400">
+                  Use o ID técnico da API (ex.: <code className="font-mono">gemini-3.5-flash</code>). Nomes internos do editor não funcionam na API.
+                </p>
+              )}
             </div>
           </div>
 
@@ -307,7 +391,7 @@ function KeyInput({
         <span className="text-zinc-600 dark:text-zinc-300">{label}</span>
         {configured && (
           <span className="text-[10px] text-brown-600 dark:text-brown-400">
-            ● configurada {fromEnv ? '(.env.local)' : '(salva)'}
+            ● configurada {fromEnv ? '(Vercel / .env)' : '(salva)'}
           </span>
         )}
       </div>

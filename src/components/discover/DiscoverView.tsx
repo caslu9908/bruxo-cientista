@@ -8,20 +8,32 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FolderPlus,
   HelpCircle,
+  History,
   Languages,
   Loader2,
   Search,
+  Sparkles,
   Star,
+  Trash2,
   Unlock,
+  X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { cn, evidenceLevelBadgeClass, formatAuthorsShort } from '@/lib/utils';
-import type { Article, Folder, ScientificSearchResult } from '@/types';
+import type {
+  Article,
+  Folder,
+  FolderSuggestionResult,
+  ScientificSearchResult,
+  SearchHistoryEntry,
+} from '@/types';
 
 interface DiscoverViewProps {
   folders: Folder[];
   defaultFolderId: string;
+  onCreateFolder: (name: string, areaGroup: string) => Promise<Folder | null>;
   onImported: (article: Article, pdfDownloaded: boolean) => void;
 }
 
@@ -63,6 +75,7 @@ const SUGGESTION_GROUPS = [
 export function DiscoverView({
   folders,
   defaultFolderId,
+  onCreateFolder,
   onImported,
 }: DiscoverViewProps) {
   const [query, setQuery] = useState('');
@@ -92,31 +105,72 @@ export function DiscoverView({
   const [translatingAll, setTranslatingAll] = useState(false);
   const [translatingKey, setTranslatingKey] = useState<string | null>(null);
 
-  const runSearch = async (queryOverride?: string) => {
+  // Smart folder suggestions per result card
+  const [folderSuggestions, setFolderSuggestions] = useState<
+    Record<string, FolderSuggestionResult>
+  >({});
+  const [suggestingKey, setSuggestingKey] = useState<string | null>(null);
+  const [creatingFolderKey, setCreatingFolderKey] = useState<string | null>(null);
+
+  // Persistent search history
+  const [showHistory, setShowHistory] = useState(false);
+  const [searchHistory, setSearchHistory] = useState<SearchHistoryEntry[]>([]);
+
+  useEffect(() => {
+    fetch('/api/search/history')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { history?: SearchHistoryEntry[] } | null) => {
+        if (d?.history) setSearchHistory(d.history);
+      })
+      .catch(() => {});
+  }, []);
+
+  const runSearch = async (
+    queryOverride?: string,
+    filterOverride?: {
+      evidenceFilter?: 'all' | 'synthesis' | 'rct' | 'consensus';
+      highImpactOnly?: boolean;
+      openAccessOnly?: boolean;
+      yearFrom?: string;
+    }
+  ) => {
     const finalQuery = (queryOverride ?? query).trim();
     if (!finalQuery) return;
+    const ef = filterOverride?.evidenceFilter ?? evidenceFilter;
+    const hi = filterOverride?.highImpactOnly ?? highImpactOnly;
+    const oa = filterOverride?.openAccessOnly ?? openAccessOnly;
+    const yf = filterOverride?.yearFrom ?? yearFrom;
+
     if (queryOverride !== undefined) setQuery(queryOverride);
+    if (filterOverride) {
+      setEvidenceFilter(ef);
+      setHighImpactOnly(hi);
+      setOpenAccessOnly(oa);
+      setYearFrom(yf);
+    }
 
     setSearching(true);
     setError(null);
     setNotice(null);
     setTranslations({});
     setShowPtByKey({});
+    setShowHistory(false);
     try {
       const res = await fetch('/api/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           query: finalQuery,
-          evidenceFilter,
-          highImpactOnly,
-          openAccessOnly,
-          yearFrom: yearFrom ? Number(yearFrom) : null,
+          evidenceFilter: ef,
+          highImpactOnly: hi,
+          openAccessOnly: oa,
+          yearFrom: yf ? Number(yf) : null,
         }),
       });
       const data = (await res.json()) as {
         results?: ScientificSearchResult[];
         sourcesStatus?: Record<string, { ok: boolean; count: number }>;
+        history?: SearchHistoryEntry[];
         error?: string;
       };
       if (!res.ok) {
@@ -125,11 +179,28 @@ export function DiscoverView({
       }
       setResults(data.results || []);
       setSourcesStatus(data.sourcesStatus || null);
+      if (data.history) setSearchHistory(data.history);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro de rede na busca científica.');
     } finally {
       setSearching(false);
     }
+  };
+
+  const handleDeleteHistoryItem = async (id: string) => {
+    const res = await fetch(`/api/search/history?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { history?: SearchHistoryEntry[] };
+      if (data.history) setSearchHistory(data.history);
+    }
+  };
+
+  const handleClearHistory = async () => {
+    if (!window.confirm('Limpar todo o histórico de buscas científicas?')) return;
+    const res = await fetch('/api/search/history', { method: 'DELETE' });
+    if (res.ok) setSearchHistory([]);
   };
 
   const handleSearch = async (e?: React.FormEvent) => {
@@ -212,7 +283,37 @@ export function DiscoverView({
     }
   };
 
-  const handleImport = async (item: ScientificSearchResult) => {
+  const handleSuggestFolderForItem = async (item: ScientificSearchResult) => {
+    if (folderSuggestions[item.key]) {
+      setFolderSuggestions((prev) => {
+        const next = { ...prev };
+        delete next[item.key];
+        return next;
+      });
+      return;
+    }
+    setSuggestingKey(item.key);
+    try {
+      const res = await fetch('/api/folders/suggest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: item.title,
+          abstract: item.abstract,
+          concepts: item.concepts,
+          journal: item.journal,
+          studyType: item.studyType,
+        }),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as FolderSuggestionResult;
+      setFolderSuggestions((prev) => ({ ...prev, [item.key]: data }));
+    } finally {
+      setSuggestingKey(null);
+    }
+  };
+
+  const handleImport = async (item: ScientificSearchResult, folderOverride?: string) => {
     setImportingKey(item.key);
     setNotice(null);
     try {
@@ -221,7 +322,7 @@ export function DiscoverView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           result: item,
-          folderId: targetFolderId || null,
+          folderId: (folderOverride ?? targetFolderId) || null,
         }),
       });
       const data = (await res.json()) as {
@@ -278,20 +379,142 @@ export function DiscoverView({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowGuide((v) => !v)}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] border border-zinc-200 dark:border-obsidian-700 text-zinc-600 dark:text-zinc-300 hover:border-brown-500/40 shrink-0"
-          >
-            <HelpCircle className="w-3.5 h-3.5 text-brown-400" />
-            <span>Dicas de busca</span>
-            {showGuide ? (
-              <ChevronUp className="w-3 h-3" />
-            ) : (
-              <ChevronDown className="w-3 h-3" />
-            )}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setShowHistory((v) => !v);
+                setShowGuide(false);
+              }}
+              className={cn(
+                'flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] border transition-colors',
+                showHistory
+                  ? 'border-brown-500/45 bg-brown-500/15 text-brown-700 dark:text-brown-200 font-medium'
+                  : 'border-zinc-200 dark:border-obsidian-700 text-zinc-600 dark:text-zinc-300 hover:border-brown-500/40'
+              )}
+            >
+              <History className="w-3.5 h-3.5 text-brown-400" />
+              <span>Histórico</span>
+              {searchHistory.length > 0 && (
+                <span className="px-1 rounded-full text-[9px] font-mono bg-brown-500/20 text-brown-700 dark:text-brown-200">
+                  {searchHistory.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowGuide((v) => !v);
+                setShowHistory(false);
+              }}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] border border-zinc-200 dark:border-obsidian-700 text-zinc-600 dark:text-zinc-300 hover:border-brown-500/40"
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-brown-400" />
+              <span>Dicas de busca</span>
+              {showGuide ? (
+                <ChevronUp className="w-3 h-3" />
+              ) : (
+                <ChevronDown className="w-3 h-3" />
+              )}
+            </button>
+          </div>
         </div>
+
+        {/* Expandable Search History */}
+        {showHistory && (
+          <div className="p-3 rounded-xl bg-zinc-50 dark:bg-obsidian-850 border border-brown-500/30 space-y-2 max-h-56 overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-brown-700 dark:text-brown-200">
+                Buscas recentes salvas na nuvem ({searchHistory.length})
+              </span>
+              {searchHistory.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearHistory}
+                  className="flex items-center gap-1 text-[10px] text-zinc-500 hover:text-red-500"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  Limpar histórico
+                </button>
+              )}
+            </div>
+
+            {searchHistory.length === 0 ? (
+              <p className="text-[11px] text-zinc-500">
+                Nenhuma busca salva ainda. Toda pesquisa que você fizer ficará registrada aqui com os filtros usados.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {searchHistory.map((h) => (
+                  <div
+                    key={h.id}
+                    className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-obsidian-900 border border-zinc-200 dark:border-obsidian-700/80 hover:border-brown-500/45 transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        runSearch(h.query, {
+                          evidenceFilter: h.evidenceFilter,
+                          highImpactOnly: h.highImpactOnly,
+                          openAccessOnly: h.openAccessOnly,
+                          yearFrom: h.yearFrom ? String(h.yearFrom) : '',
+                        })
+                      }
+                      className="flex-1 min-w-0 text-left space-y-1"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                          {h.query}
+                        </span>
+                        <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                          {h.resultCount} res.
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1 text-[9px] text-zinc-500">
+                        {h.evidenceFilter !== 'all' && (
+                          <span className="px-1.5 py-0 rounded bg-brown-500/15 text-brown-700 dark:text-brown-300">
+                            {h.evidenceFilter === 'synthesis'
+                              ? 'Revisões/Meta'
+                              : h.evidenceFilter === 'rct'
+                                ? 'ECRs'
+                                : 'Consensos'}
+                          </span>
+                        )}
+                        {h.highImpactOnly && (
+                          <span className="px-1.5 py-0 rounded bg-alchemy-500/15 text-amber-700 dark:text-amber-300">
+                            Alto Impacto
+                          </span>
+                        )}
+                        {h.openAccessOnly && (
+                          <span className="px-1.5 py-0 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                            Acesso Aberto
+                          </span>
+                        )}
+                        {h.yearFrom && (
+                          <span className="px-1.5 py-0 rounded bg-zinc-200/70 dark:bg-obsidian-800">
+                            ≥ {h.yearFrom}
+                          </span>
+                        )}
+                        <span className="font-mono ml-auto">
+                          {new Date(h.searchedAt).toLocaleString('pt-BR')}
+                        </span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteHistoryItem(h.id)}
+                      title="Remover esta busca"
+                      className="p-1 rounded text-zinc-400 hover:text-red-500 shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Expandable Search Formula Guide */}
         {showGuide && (
@@ -657,7 +880,103 @@ export function DiscoverView({
                       <ExternalLink className="w-3 h-3" /> Ver na fonte
                     </a>
                   )}
+                  <button
+                    type="button"
+                    disabled={suggestingKey === item.key}
+                    onClick={() => handleSuggestFolderForItem(item)}
+                    className="ml-auto flex items-center gap-1 px-2 py-0.5 rounded-full border border-brown-500/35 bg-brown-500/10 text-brown-700 dark:text-brown-300 hover:bg-brown-500/20 font-medium"
+                  >
+                    {suggestingKey === item.key ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3 h-3" />
+                    )}
+                    Sugerir pasta
+                  </button>
                 </div>
+
+                {folderSuggestions[item.key] && (() => {
+                  const fsug = folderSuggestions[item.key];
+                  return (
+                    <div className="p-2.5 rounded-lg bg-zinc-50 dark:bg-obsidian-850 border border-brown-500/30 space-y-2 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-brown-700 dark:text-brown-200 flex items-center gap-1">
+                          <Sparkles className="w-3 h-3 text-brown-400" />
+                          Pastas compatíveis
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFolderSuggestions((prev) => {
+                              const next = { ...prev };
+                              delete next[item.key];
+                              return next;
+                            })
+                          }
+                          className="text-zinc-400 hover:text-zinc-600"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+
+                      {fsug.matchedFolders.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {fsug.matchedFolders.map((m) => (
+                            <button
+                              key={m.folderId}
+                              type="button"
+                              onClick={() => handleImport(item, m.folderId)}
+                              title={m.reason}
+                              className="px-2 py-1 rounded-md border border-brown-500/35 bg-white dark:bg-obsidian-900 hover:bg-brown-500/15 text-[10px] font-medium"
+                            >
+                              Importar em: <strong>{m.folderName}</strong>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {fsug.newFolderSuggestion && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded bg-white dark:bg-obsidian-900 border border-dashed border-brown-500/40">
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-medium text-brown-700 dark:text-brown-300">
+                              Sugestão de nova pasta: <strong>{fsug.newFolderSuggestion.name}</strong> ({fsug.newFolderSuggestion.areaGroup})
+                            </p>
+                            <p className="text-[10px] text-zinc-500">
+                              {fsug.newFolderSuggestion.reason}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={creatingFolderKey === item.key}
+                            onClick={async () => {
+                              setCreatingFolderKey(item.key);
+                              try {
+                                const created = await onCreateFolder(
+                                  fsug.newFolderSuggestion!.name,
+                                  fsug.newFolderSuggestion!.areaGroup
+                                );
+                                if (created) {
+                                  setTargetFolderId(created.id);
+                                  await handleImport(item, created.id);
+                                }
+                              } finally {
+                                setCreatingFolderKey(null);
+                              }
+                            }}
+                            className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-medium bg-brown-600 hover:bg-brown-500 text-white disabled:opacity-50"
+                          >
+                            {creatingFolderKey === item.key ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <FolderPlus className="w-3 h-3" />
+                            )}
+                            Criar e importar
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </article>
             );
           })

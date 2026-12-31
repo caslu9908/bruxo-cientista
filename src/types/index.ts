@@ -15,6 +15,24 @@ export interface Folder {
   createdAt: string;
 }
 
+export interface FolderSuggestionResult {
+  matchedFolders: Array<{
+    folderId: string;
+    folderName: string;
+    areaGroup: string;
+    confidence: 'alta' | 'media';
+    reason: string;
+  }>;
+  shouldCreateNew: boolean;
+  newFolderSuggestion: {
+    name: string;
+    areaGroup: string;
+    reason: string;
+  } | null;
+  suggestedTags: string[];
+  source: 'ai' | 'local';
+}
+
 export interface Tag {
   id: string;
   name: string;
@@ -206,6 +224,17 @@ export interface ScientificSearchResult {
   concepts: string[];
   alreadyInLibrary?: boolean;
   libraryArticleId?: string | null;
+}
+
+export interface SearchHistoryEntry {
+  id: string;
+  query: string;
+  evidenceFilter: 'all' | 'synthesis' | 'rct' | 'consensus';
+  highImpactOnly: boolean;
+  openAccessOnly: boolean;
+  yearFrom: number | null;
+  resultCount: number;
+  searchedAt: string;
 }
 
 export interface GraphNode {

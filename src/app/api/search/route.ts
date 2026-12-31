@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { DEFAULT_HIGH_IMPACT_JOURNALS } from '@/lib/db/defaults';
 import { getRawSettings } from '@/lib/db/queries';
+import { recordSearchHistory } from '@/lib/db/search-history';
 import { searchScientificApis } from '@/lib/scientific-apis';
 import { requireAuth } from '@/lib/supabase/server';
 import { safeJsonParse } from '@/lib/utils';
@@ -34,19 +35,33 @@ export async function POST(request: Request) {
       DEFAULT_HIGH_IMPACT_JOURNALS
     );
 
+    const evidenceFilter = body.evidenceFilter ?? 'all';
+    const highImpactOnly = Boolean(body.highImpactOnly);
+    const openAccessOnly = Boolean(body.openAccessOnly);
+    const yearFrom = body.yearFrom ?? null;
+
     const data = await searchScientificApis(auth.supabase, auth.user.id, {
       query,
       limit: body.limit ?? 15,
-      yearFrom: body.yearFrom ?? null,
+      yearFrom,
       yearTo: body.yearTo ?? null,
-      evidenceFilter: body.evidenceFilter ?? 'all',
-      highImpactOnly: Boolean(body.highImpactOnly),
-      openAccessOnly: Boolean(body.openAccessOnly),
+      evidenceFilter,
+      highImpactOnly,
+      openAccessOnly,
       highImpactJournals,
       mailto: rawSettings.unpaywall_email,
     });
 
-    return NextResponse.json(data);
+    const history = await recordSearchHistory(auth.supabase, auth.user.id, {
+      query,
+      evidenceFilter,
+      highImpactOnly,
+      openAccessOnly,
+      yearFrom,
+      resultCount: data.results.length,
+    });
+
+    return NextResponse.json({ ...data, history });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Erro na busca científica' },

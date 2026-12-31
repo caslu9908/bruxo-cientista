@@ -185,13 +185,21 @@ export function BruxoWorkspace() {
     }
   };
 
-  const handleCreateFolder = async (name: string, areaGroup: string) => {
+  const handleCreateFolder = async (
+    name: string,
+    areaGroup: string
+  ): Promise<Folder | null> => {
     const res = await fetch('/api/folders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, areaGroup }),
     });
-    if (res.ok) await refreshFoldersAndTags();
+    if (res.ok) {
+      const data = (await res.json()) as { folder?: Folder };
+      await refreshFoldersAndTags();
+      return data.folder ?? null;
+    }
+    return null;
   };
 
   const handleCreateTag = async (name: string) => {
@@ -293,6 +301,7 @@ export function BruxoWorkspace() {
                 folders={folders}
                 onArticleUpdated={handleArticleUpdated}
                 onArticleDeleted={handleArticleDeleted}
+                onCreateFolder={handleCreateFolder}
                 onSendToChat={(quote, question) => {
                   setPendingQuote({ quote, question });
                   ensureRightPanelOpen();
@@ -305,6 +314,7 @@ export function BruxoWorkspace() {
               <DiscoverView
                 folders={folders}
                 defaultFolderId={selectedFolderId}
+                onCreateFolder={handleCreateFolder}
                 onImported={async (article) => {
                   await Promise.all([refreshArticles(), refreshFoldersAndTags()]);
                   setSelectedArticle(article);

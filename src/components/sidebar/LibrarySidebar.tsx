@@ -31,7 +31,7 @@ interface LibrarySidebarProps {
   onSelectArticle: (article: Article) => void;
   onSearchChange: (q: string) => void;
   onUploadPdf: (file: File, folderId: string | null) => Promise<void>;
-  onCreateFolder: (name: string, areaGroup: string) => Promise<void>;
+  onCreateFolder: (name: string, areaGroup: string) => Promise<unknown>;
   onCreateTag: (name: string) => Promise<void>;
   uploading: boolean;
 }
